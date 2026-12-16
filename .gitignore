@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+
+# TypeScript
+*.tsbuildinfo
+
+# Environment files (never commit secrets)
+.env*
+!.env.example
+
+# Testing
+coverage/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
