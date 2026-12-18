@@ -39,3 +39,9 @@
 - Hardened `src/agent/prompts.ts` for ambiguity clarification, multi-step bulk workflows, honesty under failure, confirmation handling, and prompt-injection defense.
 - Added safety tests (`tests/agent/safety.test.ts`), trace component tests (`tests/unit/chat.components.test.tsx`), PostgreSQL confirmation/trace integration tests (`tests/integration/confirmations.test.ts`), `docs/EVALS.md`, `tests/evals/cases.json` (32 cases), `tests/evals/run-evals.ts`, and `docs/adr/001-pending-actions-confirmation.md`.
 - Verified live evals against `gemini-3.5-flash-lite` + `todoagent_test` (`npm run evals -- --live`: 29/32 passed, 90.6% >= 90% threshold).
+
+## Phase 7: Voice — Complete
+- Enabled `NEXT_PUBLIC_ENABLE_VOICE=true` and added `NEXT_PUBLIC_VOICE_DEFAULT_LANG=en-IN` across `.env`, `.env.example`, and `src/lib/env.ts`.
+- Built `src/components/chat/VoiceButton.tsx` using browser `SpeechRecognition` / `webkitSpeechRecognition` with `en-IN` and `hi-IN` support, interim/final transcription, friendly microphone error mapping, and disabled-with-explanation fallback on unsupported browsers (`FR-VOICE-001`, `002`, `004`).
+- Updated `src/components/chat/MessageInput.tsx` and `src/components/chat/ChatPanel.tsx` with voice language selector, opt-in auto-send toggle (default off), and optional `Speak` toggle using `window.speechSynthesis` (`FR-VOICE-003`).
+- Added unit tests (`tests/unit/voice.components.test.tsx`) and Hinglish manual testing notes in `README.md`.

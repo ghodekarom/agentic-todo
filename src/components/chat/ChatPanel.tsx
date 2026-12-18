@@ -1,9 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, getToolName, isToolUIPart, type UIMessage } from 'ai';
-import { Activity, AlertCircle, MessageSquare, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  Activity,
+  AlertCircle,
+  MessageSquare,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import useSWR, { useSWRConfig } from 'swr';
 import { Button } from '@/components/ui/Button';
 import {
@@ -19,6 +27,9 @@ import { ConversationSidebar } from './ConversationSidebar';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 import { TracePanel } from './TracePanel';
+import { isSpeechSynthesisSupported, type VoiceLanguage } from './VoiceButton';
+
+const subscribeNoop = () => () => undefined;
 
 const MUTATING_TOOLS = new Set(['createTask', 'updateTask', 'completeTask']);
 const ACTIVE_CONVERSATION_STORAGE_KEY = 'todo-active-conversation-id';
@@ -34,6 +45,21 @@ interface ChatSessionProps {
   pendingPrompt: string | null;
   onPendingPromptConsumed: () => void;
   onFinishConversationRefresh: () => void;
+  voiceLanguage: VoiceLanguage;
+  onVoiceLanguageChange: (lang: VoiceLanguage) => void;
+  autoSend: boolean;
+  onAutoSendChange: (next: boolean) => void;
+  speakBack: boolean;
+}
+
+function extractMessageText(message: UIMessage): string {
+  return message.parts
+    .filter(
+      (part): part is Extract<UIMessage['parts'][number], { type: 'text' }> => part.type === 'text',
+    )
+    .map((part) => part.text)
+    .join(' ')
+    .trim();
 }
 
 function ChatSession({
@@ -42,11 +68,18 @@ function ChatSession({
   pendingPrompt,
   onPendingPromptConsumed,
   onFinishConversationRefresh,
+  voiceLanguage,
+  onVoiceLanguageChange,
+  autoSend,
+  onAutoSendChange,
+  speakBack,
 }: ChatSessionProps) {
   const [input, setInput] = useState('');
   const { mutate } = useSWRConfig();
   const revalidatedCallIdsRef = useRef<Set<string>>(new Set());
   const sentPendingRef = useRef(false);
+  const wasStreamingRef = useRef(false);
+  const lastSpokenIdRef = useRef<string | null>(null);
 
   const baseUrl = getClientEnv().NEXT_PUBLIC_API_BASE_URL.replace(/\/$/, '');
   const transport = useMemo(
@@ -100,6 +133,37 @@ function ChatSession({
     }
   }, [messages, mutate]);
 
+  // Speak completed assistant replies when speak-back is enabled (FR-VOICE-003).
+  useEffect(() => {
+    const finishedTurn = wasStreamingRef.current && !isStreaming;
+    wasStreamingRef.current = isStreaming;
+
+    if (!finishedTurn || !speakBack || !isSpeechSynthesisSupported()) {
+      return;
+    }
+
+    const latest = messages[messages.length - 1];
+    if (!latest || latest.role !== 'assistant' || latest.id === lastSpokenIdRef.current) {
+      return;
+    }
+
+    const spokenText = extractMessageText(latest);
+    if (!spokenText) return;
+
+    lastSpokenIdRef.current = latest.id;
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(spokenText);
+    utterance.lang = voiceLanguage;
+    window.speechSynthesis.speak(utterance);
+  }, [isStreaming, messages, speakBack, voiceLanguage]);
+
+  const handleStop = () => {
+    stop();
+    if (isSpeechSynthesisSupported()) {
+      window.speechSynthesis.cancel();
+    }
+  };
+
   const handleSend = (text: string) => {
     if (error) clearError();
     void sendMessage({ text });
@@ -146,8 +210,12 @@ function ChatSession({
         value={input}
         onChange={setInput}
         onSubmit={handleSend}
-        onStop={stop}
+        onStop={handleStop}
         isStreaming={isStreaming}
+        voiceLanguage={voiceLanguage}
+        onVoiceLanguageChange={onVoiceLanguageChange}
+        autoSend={autoSend}
+        onAutoSendChange={onAutoSendChange}
       />
     </>
   );
@@ -158,6 +226,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({ showSidebar = true }: ChatPanelProps) {
+  const clientEnv = getClientEnv();
   const { mutate } = useSWRConfig();
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -167,6 +236,31 @@ export function ChatPanel({ showSidebar = true }: ChatPanelProps) {
   const [draftInput, setDraftInput] = useState('');
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [creatingFromPrompt, setCreatingFromPrompt] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>(
+    clientEnv.NEXT_PUBLIC_VOICE_DEFAULT_LANG,
+  );
+  const [autoSend, setAutoSend] = useState(false);
+  const [speakBack, setSpeakBack] = useState(false);
+
+  const synthesisSupported = useSyncExternalStore(
+    subscribeNoop,
+    isSpeechSynthesisSupported,
+    () => false,
+  );
+
+  useEffect(() => {
+    if (!speakBack && isSpeechSynthesisSupported()) {
+      window.speechSynthesis.cancel();
+    }
+  }, [speakBack]);
+
+  useEffect(() => {
+    return () => {
+      if (isSpeechSynthesisSupported()) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const {
     data: conversations = [],
@@ -275,41 +369,74 @@ export function ChatPanel({ showSidebar = true }: ChatPanelProps) {
             </div>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Chat or trace view"
-            className="inline-flex shrink-0 rounded-lg border border-line-subtle bg-sunken p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === 'chat'}
-              onClick={() => setActiveView('chat')}
-              className={[
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-all',
-                activeView === 'chat'
-                  ? 'bg-surface text-ink shadow-[var(--elev-1)]'
-                  : 'text-ink-2 hover:text-ink',
-              ].join(' ')}
+          <div className="flex shrink-0 items-center gap-2">
+            {clientEnv.NEXT_PUBLIC_ENABLE_VOICE && (
+              <Button
+                variant={speakBack ? 'agent' : 'ghost'}
+                size="sm"
+                disabled={!synthesisSupported}
+                onClick={() => setSpeakBack((prev) => !prev)}
+                aria-pressed={speakBack}
+                aria-label={
+                  !synthesisSupported
+                    ? 'Speak replies unavailable in this browser'
+                    : speakBack
+                      ? 'Disable spoken replies'
+                      : 'Speak replies aloud'
+                }
+                title={
+                  !synthesisSupported
+                    ? 'Speech synthesis is not supported in this browser'
+                    : speakBack
+                      ? 'Speaking replies enabled'
+                      : 'Read assistant replies aloud'
+                }
+              >
+                {speakBack ? (
+                  <Volume2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">Speak</span>
+              </Button>
+            )}
+
+            <div
+              role="tablist"
+              aria-label="Chat or trace view"
+              className="inline-flex shrink-0 rounded-lg border border-line-subtle bg-sunken p-0.5"
             >
-              <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>Chat</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === 'trace'}
-              onClick={() => setActiveView('trace')}
-              className={[
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-all',
-                activeView === 'trace'
-                  ? 'bg-surface text-ink shadow-[var(--elev-1)]'
-                  : 'text-ink-2 hover:text-ink',
-              ].join(' ')}
-            >
-              <Activity className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>Trace</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'chat'}
+                onClick={() => setActiveView('chat')}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-all',
+                  activeView === 'chat'
+                    ? 'bg-surface text-ink shadow-[var(--elev-1)]'
+                    : 'text-ink-2 hover:text-ink',
+                ].join(' ')}
+              >
+                <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span>Chat</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'trace'}
+                onClick={() => setActiveView('trace')}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-all',
+                  activeView === 'trace'
+                    ? 'bg-surface text-ink shadow-[var(--elev-1)]'
+                    : 'text-ink-2 hover:text-ink',
+                ].join(' ')}
+              >
+                <Activity className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span>Trace</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -327,6 +454,11 @@ export function ChatPanel({ showSidebar = true }: ChatPanelProps) {
               void mutateDetail();
               void mutate(`/api/conversations/${effectiveId}/trace`);
             }}
+            voiceLanguage={voiceLanguage}
+            onVoiceLanguageChange={setVoiceLanguage}
+            autoSend={autoSend}
+            onAutoSendChange={setAutoSend}
+            speakBack={speakBack}
           />
         ) : (
           <>
@@ -344,6 +476,10 @@ export function ChatPanel({ showSidebar = true }: ChatPanelProps) {
               }}
               onStop={() => undefined}
               isStreaming={creatingFromPrompt}
+              voiceLanguage={voiceLanguage}
+              onVoiceLanguageChange={setVoiceLanguage}
+              autoSend={autoSend}
+              onAutoSendChange={setAutoSend}
             />
           </>
         )}

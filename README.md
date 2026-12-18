@@ -9,7 +9,7 @@ The TODO domain is a vehicle for learning how an AI agent works internally.
 
 ## Status
 
-Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **Phase 6 complete (ready for Phase 7)**.
+Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **Phase 7 complete (all v1 phases complete)**.
 
 ## Documentation
 
@@ -74,6 +74,17 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **Phase 6 c
 See `.env.example`. Common non-secret defaults live in `.env`; real keys and database URLs go only in `.env.local`. Neither `.env` nor `.env.local` is committed.
 
 Default LLM selection (SRS D-4): `AI_PROVIDER=google`, `AI_MODEL=gemini-3.5-flash-lite`.
+Voice defaults: `NEXT_PUBLIC_ENABLE_VOICE=true`, `NEXT_PUBLIC_VOICE_DEFAULT_LANG=en-IN` (`en-IN` | `hi-IN`).
+
+## Voice & Hinglish Manual Test Notes (Phase 7)
+
+- **Supported browsers:** Chrome or desktop Edge (`SpeechRecognition` / `webkitSpeechRecognition` + `speechSynthesis`). Firefox and other unsupported browsers disable the mic button and display an inline explanation without breaking text chat.
+- **Language tips for Hinglish:**
+  - Use **`en-IN`** (default) for mixed English + Romanized Hinglish commands such as `"Add task buy milk tomorrow 5pm"` or `"kal 5 baje milk lana add kar"`. Browser speech recognition tends to transcribe English nouns (`milk`, `meeting`, `priority`) more reliably under `en-IN`.
+  - Switch to **`hi-IN`** when speaking predominantly Hindi phrases; the LLM understands Devanagari and Romanized Hindi identically.
+- **Auto-send & Speak-back:**
+  - **Auto-send** defaults to **off** so spoken transcripts land in the chat input box first for review/editing before pressing **Send**.
+  - Click **Speak** in the chat header to enable/disable reading completed assistant replies aloud in the selected voice language.
 
 ## Tech versions
 

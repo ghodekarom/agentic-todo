@@ -7,8 +7,9 @@ const clientEnvSchema = z.object({
   NEXT_PUBLIC_API_BASE_URL: z.string().default(''),
   NEXT_PUBLIC_ENABLE_VOICE: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
+  NEXT_PUBLIC_VOICE_DEFAULT_LANG: z.enum(['en-IN', 'hi-IN']).default('en-IN'),
 });
 
 const serverEnvSchema = z.object({
@@ -54,6 +55,7 @@ export function getClientEnv(): ClientEnv {
     NEXT_PUBLIC_APP_TIMEZONE: process.env.NEXT_PUBLIC_APP_TIMEZONE,
     NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
     NEXT_PUBLIC_ENABLE_VOICE: process.env.NEXT_PUBLIC_ENABLE_VOICE,
+    NEXT_PUBLIC_VOICE_DEFAULT_LANG: process.env.NEXT_PUBLIC_VOICE_DEFAULT_LANG,
   });
 
   if (!parsed.success) {
